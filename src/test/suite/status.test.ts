@@ -71,4 +71,23 @@ suite("hg", () => {
         assert.equal(1, repository.workingDirectoryGroup.resources.length);
         assert.equal(0, repository.untrackedGroup.resources.length);
     });
+
+    test("names are never read as options", async function () {
+        const inner = (repository as any).repository;
+
+        // a global option after the command is refused, even without "--"
+        await assert.rejects(
+            inner.run(["log", "--config=ui.verbose=true"]),
+            (e: any) => /may not be abbreviated/.test(e.stderr)
+        );
+
+        // a file named like an option of the command stays a file
+        fs.writeFileSync(file("--all"), "all", "utf8");
+        fs.writeFileSync(file("kept.txt"), "kept", "utf8");
+        await inner.add(["--all"]);
+        assert.ok(!cp.execSync("hg status", { cwd }).includes("A kept.txt"));
+
+        // our own "--config" options are still accepted
+        await inner.getShelves();
+    });
 });

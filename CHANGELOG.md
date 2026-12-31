@@ -1,3 +1,9 @@
+# **Unreleased**
+
+## Security
+
+-   Names coming from the repository can no longer be read by hg as options
+
 # **v1.9.1**
 
 ## Bug Fix

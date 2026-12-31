@@ -1,6 +1,7 @@
 import { spawn, ChildProcess } from "child_process";
 import { interaction } from "./interaction";
 import { EventEmitter } from "vscode";
+import { HGPLAIN } from "./util";
 // import { logger } from "./logger";
 
 export interface Deferred<T> {
@@ -62,11 +63,11 @@ export class HgCommandServer {
             hgOpts: [
                 "--config",
                 "ui.interactive=True",
+                "--cwd",
+                repository,
                 "serve",
                 "--cmdserver",
                 "pipe",
-                "--cwd",
-                repository,
             ],
         };
         const commandServer = new HgCommandServer(config, logger);
@@ -192,7 +193,7 @@ export class HgCommandServer {
     }
 
     private spawnHgServer(path) {
-        const processEnv = { HGENCODING: "UTF-8", ...process.env };
+        const processEnv = { HGENCODING: "UTF-8", ...process.env, HGPLAIN };
         const spawnOpts = {
             env: processEnv,
             cwd: path || process.cwd(),
