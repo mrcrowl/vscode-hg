@@ -277,3 +277,8 @@ export function asciiOnly(text: string): boolean {
 export async function delay(millis: number): Promise<any> {
     return new Promise((c, _e) => setTimeout(c, millis));
 }
+
+// Repository names (files, branches, bookmarks) end up in hg's arguments, and
+// hg reads global options wherever they are. "strictflags" makes it refuse the
+// ones placed after the command: ours must come before it.
+export const HGPLAIN = "+strictflags";

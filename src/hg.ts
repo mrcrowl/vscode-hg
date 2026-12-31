@@ -16,6 +16,7 @@ import {
     mkdirp,
     asciiOnly,
     writeStringToTempFile,
+    HGPLAIN,
 } from "./util";
 import { EventEmitter, Event, workspace, Disposable, Uri } from "vscode";
 import { HgCommandServer } from "./hgserve";
@@ -527,7 +528,7 @@ export class Hg {
         const folderPath = path.join(parentPath, folderName);
 
         await mkdirp(parentPath);
-        await this.exec(parentPath, ["clone", url, folderPath]);
+        await this.exec(parentPath, ["clone", "--", url, folderPath]);
         return folderPath;
     }
 
@@ -658,7 +659,7 @@ export class Hg {
             HGENCODING: "utf-8", // allow user's env to overwrite this
             ...process.env,
             ...options.env,
-            HGPLAIN: "",
+            HGPLAIN,
             VSCODE_HG_COMMAND: args[0],
             LC_ALL: "en_US.UTF-8",
             LANG: "en_US.UTF-8",
@@ -747,7 +748,7 @@ export class Repository {
             args.push("--" + scope);
         }
 
-        args.push(key);
+        args.push("--", key);
 
         if (value) {
             args.push(value);
@@ -761,7 +762,7 @@ export class Repository {
         const args = ["add"];
 
         if (paths && paths.length) {
-            args.push(...paths);
+            args.push("--", ...paths);
         } else {
             // args.push('.');
         }
@@ -789,7 +790,7 @@ export class Repository {
             args.push("--mark");
         }
 
-        args.push(...paths);
+        args.push("--", ...paths);
 
         try {
             await this.run(args);
@@ -803,26 +804,27 @@ export class Repository {
     }
 
     async unresolve(paths: string[]): Promise<void> {
-        const args = ["resolve", "--unmark"];
-        args.push(...paths);
+        const args = ["resolve", "--unmark", "--", ...paths];
 
         await this.run(args);
     }
 
     async cat(relativePath: string, ref?: string): Promise<string> {
-        const args = ["cat", relativePath];
+        const args = ["cat"];
         if (ref) {
             args.push("-r", ref);
         }
+        args.push("--", relativePath);
         const result = await this.run(args, { logErrors: false });
         return result.stdout;
     }
 
     async catAsStream(relativePath: string, ref: string): Promise<Buffer> {
-        const args = ["cat", relativePath];
+        const args = ["cat"];
         if (ref) {
             args.push("-r", ref);
         }
+        args.push("--", relativePath);
         const child = this.stream(args);
 
         if (!child.stdout) {
@@ -851,7 +853,7 @@ export class Repository {
         name: string,
         opts?: { remove?: boolean; force?: boolean }
     ): Promise<void> {
-        const args = ["bookmark", name];
+        const args = ["bookmark"];
         if (opts && opts.force) {
             args.push("-f");
         }
@@ -860,6 +862,7 @@ export class Repository {
             args.push("-d");
         }
 
+        args.push("--", name);
         await this.run(args);
     }
 
@@ -867,7 +870,7 @@ export class Repository {
         const args = ["update", "-q"];
 
         if (treeish) {
-            args.push(treeish);
+            args.push(`--rev=${treeish}`);
         }
 
         if (opts && opts.discard) {
@@ -904,18 +907,18 @@ export class Repository {
             args.push("--amend");
         }
 
-        if (opts.fileList && opts.fileList.length) {
-            args.push(...opts.fileList);
-        }
-
         if (asciiOnly(message)) {
-            args.push("-m", message || "");
+            args.push(`--message=${message || ""}`);
         } else {
             const commitMessageFsPath = await writeStringToTempFile(
                 message,
                 disposables
             );
             args.push("-l", commitMessageFsPath);
+        }
+
+        if (opts.fileList && opts.fileList.length) {
+            args.push("--", ...opts.fileList);
         }
 
         try {
@@ -939,7 +942,7 @@ export class Repository {
         if (opts && opts.force) {
             args.push("-f");
         }
-        args.push(name);
+        args.push("--", name);
 
         try {
             await this.run(args);
@@ -961,7 +964,7 @@ export class Repository {
         const pathsByGroup = groupBy(paths, (p) => path.dirname(p));
         const groups = Object.keys(pathsByGroup).map((k) => pathsByGroup[k]);
         const tasks = groups.map((paths) => () =>
-            this.run(["revert", "-C"].concat(paths))
+            this.run(["revert", "-C", "--"].concat(paths))
         ); // -C = no-backup
 
         for (const task of tasks) {
@@ -973,7 +976,7 @@ export class Repository {
         const pathsByGroup = groupBy(paths, (p) => path.dirname(p));
         const groups = Object.keys(pathsByGroup).map((k) => pathsByGroup[k]);
         const tasks = groups.map((paths) => () =>
-            this.run(["forget"].concat(paths))
+            this.run(["forget", "--"].concat(paths))
         );
 
         for (const task of tasks) {
@@ -982,13 +985,13 @@ export class Repository {
     }
 
     async purge(opts: PurgeOptions): Promise<void> {
-        const args = ["purge", "--config", "extensions.purge="];
+        const args = ["--config", "extensions.purge=", "purge"];
 
-        if (opts.paths && opts.paths.length) {
-            args.push(...opts.paths);
-        }
         if (opts.all) {
             args.push("--all");
+        }
+        if (opts.paths && opts.paths.length) {
+            args.push("--", ...opts.paths);
         }
 
         await this.run(args);
@@ -1044,9 +1047,9 @@ export class Repository {
     private async rebase(args: string[]): Promise<RebaseResult> {
         try {
             await this.run([
-                "rebase",
                 "--config",
                 "extensions.rebase=",
+                "rebase",
                 "--tool",
                 "internal:merge",
                 ...args,
@@ -1107,7 +1110,7 @@ export class Repository {
     }
 
     async shelve(opts: ShelveOptions): Promise<void> {
-        const args = ["shelve", "--config", "extensions.shelve="];
+        const args = ["--config", "extensions.shelve=", "shelve"];
         if (opts.name) {
             args.push("--name", opts.name);
         }
@@ -1117,7 +1120,7 @@ export class Repository {
 
     async getShelves(): Promise<Shelve[]> {
         const result = await this.run(
-            ["shelve", "--config", "extensions.shelve=", "--list", "--quiet"],
+            ["--config", "extensions.shelve=", "shelve", "--list", "--quiet"],
             {
                 stdoutIsBinaryEncodedInWindows: true,
             }
@@ -1132,9 +1135,9 @@ export class Repository {
 
     async unshelve(opts: UnshelveOptions): Promise<void> {
         const args = [
-            "unshelve",
             "--config",
             "extensions.shelve=",
+            "unshelve",
             "--name",
             opts.name,
         ];
@@ -1159,27 +1162,28 @@ export class Repository {
 
     async unshelveAbort(): Promise<void> {
         await this.run([
-            "unshelve",
             "--config",
             "extensions.shelve=",
+            "unshelve",
             "--abort",
         ]);
     }
 
     async unshelveContinue(): Promise<void> {
         await this.run([
-            "unshelve",
             "--config",
             "extensions.shelve=",
+            "unshelve",
             "--continue",
         ]);
     }
 
     async move(src: Uri, dest: Uri, opts: MoveOptions): Promise<void> {
-        const args = ["move", src.path, dest.path];
+        const args = ["move"];
         if (opts.after) {
             args.push("--after");
         }
+        args.push("--", src.path, dest.path);
         await this.run(args);
     }
 
@@ -1231,7 +1235,7 @@ export class Repository {
     ): Promise<number> {
         const args = [command, "-q"];
         if (options && options.branch) {
-            args.push("-b", options.branch);
+            args.push(`--branch=${options.branch}`);
         }
         if (options && options.revs) {
             for (const rev of options.revs) {
@@ -1252,7 +1256,7 @@ export class Repository {
     ): Promise<number> {
         const args = ["incoming", "-q"];
         if (options && options.branch) {
-            args.push("-b", options.branch);
+            args.push(`--branch=${options.branch}`);
         }
 
         // have any of our bookmarks changed on the remote?
@@ -1292,7 +1296,7 @@ export class Repository {
         try {
             const args = ["outgoing", "-q"];
             if (options && options.branch) {
-                args.push("-b", options.branch);
+                args.push(`--branch=${options.branch}`);
             }
 
             return options && options.bookmarks && options.bookmarks.length
@@ -1327,7 +1331,7 @@ export class Repository {
 
         const args = ["outgoing", "-q"];
         if (options && options.branch) {
-            args.push("-b", options.branch);
+            args.push(`--branch=${options.branch}`);
         }
         args.push("-T", "{rev}:{node}:{join(bookmarks,'\\t')}\\n");
 
@@ -1356,12 +1360,12 @@ export class Repository {
         const args = ["pull", "-q"];
 
         if (options && options.branch) {
-            args.push("-b", options.branch);
+            args.push(`--branch=${options.branch}`);
         }
 
         if (options && options.bookmarks) {
             for (const bookmark of options.bookmarks) {
-                args.push("-B", bookmark);
+                args.push(`--bookmark=${bookmark}`);
             }
         }
 
@@ -1396,17 +1400,17 @@ export class Repository {
         }
 
         if (options && options.branch) {
-            args.push("-b", options.branch);
+            args.push(`--branch=${options.branch}`);
         }
 
         if (options && options.bookmarks) {
             for (const bookmark of options.bookmarks) {
-                args.push("-B", bookmark);
+                args.push(`--bookmark=${bookmark}`);
             }
         }
 
         if (path) {
-            args.push(path);
+            args.push("--", path);
         }
 
         try {
@@ -1454,7 +1458,7 @@ export class Repository {
 
     async merge(revQuery: string): Promise<IMergeResult> {
         try {
-            await this.run(["merge", "-r", revQuery]);
+            await this.run(["merge", `--rev=${revQuery}`]);
             return {
                 unresolvedCount: 0,
             };
@@ -1617,7 +1621,7 @@ export class Repository {
         }
 
         if (branch) {
-            args.push("-b", branch);
+            args.push(`--branch=${branch}`);
         }
 
         if (follow) {
@@ -1629,7 +1633,7 @@ export class Repository {
         }
 
         if (filePaths) {
-            args.push(...filePaths);
+            args.push("--", ...filePaths);
         }
 
         const result = await this.run(args);
@@ -1667,11 +1671,11 @@ export class Repository {
             "annotate",
             "-T",
             `"{lines % '{${templateFields.join("}|{")}}\\n'}"`,
-            filePath,
         ];
         if (rev) {
             args.push("-r", rev);
         }
+        args.push("--", filePath);
         const annotateResult = await this.run(args);
         const lines = annotateResult.stdout.trim().split("\n");
         return lines.map((annotation) => {
